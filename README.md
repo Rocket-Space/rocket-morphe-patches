@@ -45,14 +45,17 @@ The signed bundle is written to `patches/build/libs/`.
 
 ### `ArchiveException: Error reading LFH ... libOPUS.so`
 
-The input APK is corrupt, not the patch. Re-download Samsung Keyboard from APKMirror and
-verify it before patching:
+This is a corrupt input APK (a truncated or partially written download), not a patch
+failure: the patcher cannot even open the ZIP. Re-download Samsung Keyboard from APKMirror,
+with a download manager that does not preallocate or resume, and verify it:
 
 ```
 unzip -t SamsungKeyboard.apk
 ```
 
-A healthy APK ends with `No errors detected in compressed data`.
+A healthy APK ends with `No errors detected in compressed data`. The entry named in the
+error (`libOPUS.so`) is just the first damaged one; it is unrelated to GIPHY, telemetry or
+the Honor patch.
 
 ## License and credits
 
