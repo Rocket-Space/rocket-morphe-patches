@@ -1,5 +1,12 @@
 # Rocket Patches
 
+> [!WARNING]
+> **If patching fails with `ArchiveException: Error reading LFH ...`, the APK you picked is
+> corrupt: download it again from APKMirror.**
+> For Samsung Keyboard 5.9.50.48 (arm64-v8a, nodpi) the exact file is:
+> MD5 `c8f7c99b5c5f804de598ec192411b638`, SHA-1 `dcb99de6eab8f6e633ad75eafc03910df78b7812`.
+> Check it with `bash check-apk.sh your.apk` or `unzip -t your.apk`.
+
 Morphe patch source for **Samsung Keyboard on Honor (MagicOS)** and other non-One UI ROMs.
 
 ## Patches
