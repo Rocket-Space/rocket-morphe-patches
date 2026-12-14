@@ -66,6 +66,10 @@ val alwaysUseGiphyPatch = bytecodePatch(
         // languages; Tenor's API no longer answers apps outside Google. Its choice (language -> 0, 2, 3 or 4) now
         // answers GIPHY first, then Tenor, as for English -- searches keep the phone's language, nothing new is sent.
         val sites = methodsWithString(PROVIDER_CHOICE_LOG)
+        if (sites.isEmpty()) {
+            log.info("Always use GIPHY: the provider choice is not in this build, nothing to change")
+            return@execute
+        }
         val (choices, copies) = sites.partition {
             it.returnType == "I" && it.parameterTypes.map(CharSequence::toString) == listOf("Ljava/lang/String;")
         }
@@ -137,7 +141,10 @@ val showGifsInEveryRegionPatch = bytecodePatch(
                 switches++
             }
         }
-        if (switches == 0) throw PatchException("the keyboard's GIF region switch ($CSC_GIF) not found")
+        if (switches == 0) {
+            log.info("Show GIFs in every region: $CSC_GIF is not in this build, nothing to change")
+            return@execute
+        }
         log.info("Show GIFs in every region: $switches switch reads")
     }
 }

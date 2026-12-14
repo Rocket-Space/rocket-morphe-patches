@@ -91,7 +91,9 @@ val disableTelemetryPatch = bytecodePatch(
         log.info("DiagMon: $agentLookups agent lookups, ${versionChecks.size} version checks")
 
         // Handwriting's usage survey to the diagnostics agent.
-        mutableClassDefBy(GSIM_LOGGER).methods.single { it.name == "insertLogData" }.returnFirst("return-void")
+        classDefByOrNull(GSIM_LOGGER)?.methods?.firstOrNull { it.name == "insertLogData" }
+            ?.let { mutable(it).returnFirst("return-void") }
+            ?: log.info("Handwriting survey logger: not in this build, nothing to turn off")
 
         // Galaxy AI's consent upload (not in every build).
         whereBuilt("Galaxy AI consent upload", "canSyncNow=false isSamsungAccountLoggedIn=", ConsentSyncFingerprint) {
