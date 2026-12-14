@@ -16,6 +16,11 @@ Morphe patch source for **Samsung Keyboard on Honor (MagicOS)** and other non-On
 - `com.samsung.android.honeyboard` (Samsung Keyboard) **5.9.50.48**, plus the 5.9.40.x and
   5.9.30.x builds listed in the patch.
 
+Predictive text needs the per-language pack Samsung normally downloads from its store. The
+patch enables that download on Honor, but the pack is not inside the APK: on a clean install
+open Samsung Keyboard settings → **Idiomas y tipos** → **Administrar idiomas** and download the
+language once. Typing works without it; word suggestions do not.
+
 ## Install
 
 Add this repository as a patch source in Morphe Manager:
