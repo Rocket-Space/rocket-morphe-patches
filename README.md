@@ -41,6 +41,19 @@ Requirements: Java 21+, Android SDK (for the extension), Gradle wrapper included
 
 The signed bundle is written to `patches/build/libs/`.
 
+## Troubleshooting
+
+### `ArchiveException: Error reading LFH ... libOPUS.so`
+
+The input APK is corrupt, not the patch. Re-download Samsung Keyboard from APKMirror and
+verify it before patching:
+
+```
+unzip -t SamsungKeyboard.apk
+```
+
+A healthy APK ends with `No errors detected in compressed data`.
+
 ## License and credits
 
 GPL-3.0. See `LICENSE` and `NOTICE`.
