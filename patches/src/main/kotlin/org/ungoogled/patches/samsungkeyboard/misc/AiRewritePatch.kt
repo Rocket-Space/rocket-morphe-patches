@@ -23,14 +23,14 @@ val aiRewritePatch = bytecodePatch(
     // entered at runtime (long-press IA) and stored only in the app's private preferences.
     val modelOption = stringOption(
         key = "geminiModel",
-        default = "gemini-2.0-flash",
+        default = "gemini-3.5-flash-lite",
         title = "Modelo de Gemini",
         description = "Modelo de la API de Gemini a usar para corregir el texto.",
         required = false,
     )
 
     execute {
-        val model = modelOption.value?.trim().orEmpty().ifEmpty { "gemini-2.0-flash" }
+        val model = modelOption.value?.trim().orEmpty().ifEmpty { "gemini-3.5-flash-lite" }
             .replace("\\", "\\\\").replace("\"", "\\\"")
 
         val serviceClass = mutableClassDefBy(HONEYBOARD_SERVICE)
@@ -58,7 +58,7 @@ val aiRewritePatch = bytecodePatch(
             throw PatchException("HoneyBoardService.getIc()Lvf/a; not found")
         }
 
-        val configBlock = if (model != "gemini-2.0-flash") {
+        val configBlock = if (model != "gemini-3.5-flash-lite") {
             """
                 const-string v0, ""
                 const-string v1, "$model"

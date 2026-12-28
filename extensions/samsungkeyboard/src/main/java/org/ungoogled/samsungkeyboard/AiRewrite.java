@@ -41,7 +41,7 @@ public final class AiRewrite {
     private static final String PREFS_NAME = "rocket_ai_rewrite";
     private static final String KEY_API_KEY = "gemini_api_key";
     private static final String KEY_MODEL = "gemini_model";
-    private static final String DEFAULT_MODEL = "gemini-2.0-flash";
+    private static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
     private static final int MAX_CONTEXT_CHARS = 4000;
 
     private static volatile String defaultApiKey = "";
@@ -307,7 +307,7 @@ public final class AiRewrite {
                 panel.setBackgroundColor(0xFF202124);
 
                 TextView title = new TextView(context);
-                title.setText("API Key de Gemini\n" + API_KEY_URL);
+                title.setText("Clave IA (runtime, nunca en el APK):\nGemini: AI Studio | Groq: console.groq.com/keys | OpenRouter: openrouter.ai/keys");
                 title.setTextColor(Color.WHITE);
                 panel.addView(title);
 
@@ -403,7 +403,7 @@ public final class AiRewrite {
 
         EXECUTOR.execute(() -> {
             try {
-                String rewritten = callGemini(apiKey, model, promptPrefix + original);
+                String rewritten = callChat(apiKey, model, promptPrefix + original);
                 if (rewritten == null || rewritten.trim().isEmpty()) {
                     toast(context, "Gemini devolvió una respuesta vacía");
                     return;
@@ -425,6 +425,58 @@ public final class AiRewrite {
                 toast(context, "Error IA: " + (msg != null ? msg : e.getClass().getSimpleName()));
             }
         });
+    }
+
+    private static String callChat(String apiKey, String model, String prompt) throws Exception {
+        // Provider by key prefix (all free tiers, all rate-limited per project):
+        //  gsk_...    -> Groq          (openai/gpt-oss-20b on free plan)
+        //  sk-or-...  -> OpenRouter    (openrouter/free auto-router)
+        //  otherwise  -> Gemini        (configured model, default gemini-3.5-flash-lite)
+        if (apiKey.startsWith("gsk_")) {
+            return callOpenAiCompatible(
+                "https://api.groq.com/openai/v1/chat/completions",
+                apiKey, "openai/gpt-oss-20b", prompt, null);
+        }
+        if (apiKey.startsWith("sk-or-")) {
+            return callOpenAiCompatible(
+                "https://openrouter.net/api/v1/chat/completions",
+                apiKey, "openrouter/free", prompt, "https://github.com/Rocket-Space/rocket-morphe-patches");
+        }
+        return callGemini(apiKey, model, prompt);
+    }
+
+    private static String callOpenAiCompatible(String urlStr, String apiKey, String model,
+                                               String prompt, String referer) throws Exception {
+        URL url = new URL(urlStr);
+        JSONObject system = new JSONObject().put("role", "system")
+            .put("content", "Eres un corrector de textos. Respondes solo con el texto corregido.");
+        JSONObject user = new JSONObject().put("role", "user").put("content", prompt);
+        JSONArray messages = new JSONArray().put(system).put(user);
+        JSONObject body = new JSONObject()
+            .put("model", model)
+            .put("messages", messages)
+            .put("temperature", 0.2);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(30000);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+        if (referer != null) conn.setRequestProperty("HTTP-Referer", referer);
+        byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+        try (OutputStream os = conn.getOutputStream()) { os.write(payload); }
+        int code = conn.getResponseCode();
+        InputStream stream = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+        String response = readStream(stream);
+        conn.disconnect();
+        if (code < 200 || code >= 300) throw new RuntimeException("HTTP " + code);
+        JSONObject json = new JSONObject(response);
+        JSONArray choices = json.optJSONArray("choices");
+        if (choices == null || choices.length() == 0) return "";
+        JSONObject message = choices.getJSONObject(0).optJSONObject("message");
+        if (message == null) return "";
+        return message.optString("content", "");
     }
 
     private static String callGemini(String apiKey, String model, String prompt) throws Exception {
