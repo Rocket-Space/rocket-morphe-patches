@@ -18,14 +18,9 @@ val aiRewritePatch = bytecodePatch(
     compatibleWith(COMPATIBILITY_SAMSUNG_KEYBOARD)
     extendWith(SAMSUNG_KEYBOARD_EXTENSION)
 
-    val apiKeyOption = stringOption(
-        key = "geminiApiKey",
-        default = "",
-        title = "Gemini API Key",
-        description = "Opcional al parchear (también puedes configurarla manteniendo pulsado el botón IA). Obtén tu clave gratis en: https://aistudio.google.com/apikey",
-        required = false,
-    )
-
+    // NOTE: intentionally NO api-key option here. A patch-time key would be baked into the
+    // APK as a plain const-string, extractable by anyone with the patched APK. The key is
+    // entered at runtime (long-press IA) and stored only in the app's private preferences.
     val modelOption = stringOption(
         key = "geminiModel",
         default = "gemini-2.0-flash",
@@ -35,7 +30,6 @@ val aiRewritePatch = bytecodePatch(
     )
 
     execute {
-        val apiKey = apiKeyOption.value?.trim().orEmpty().replace("\\", "\\\\").replace("\"", "\\\"")
         val model = modelOption.value?.trim().orEmpty().ifEmpty { "gemini-2.0-flash" }
             .replace("\\", "\\\\").replace("\"", "\\\"")
 
@@ -64,9 +58,9 @@ val aiRewritePatch = bytecodePatch(
             throw PatchException("HoneyBoardService.getIc()Lvf/a; not found")
         }
 
-        val configBlock = if (apiKey.isNotEmpty() || model != "gemini-2.0-flash") {
+        val configBlock = if (model != "gemini-2.0-flash") {
             """
-                const-string v0, "$apiKey"
+                const-string v0, ""
                 const-string v1, "$model"
                 invoke-static {v0, v1}, $AI_REWRITE->configure(Ljava/lang/String;Ljava/lang/String;)V
             """
