@@ -3,12 +3,21 @@ package org.ungoogled.samsungkeyboard;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.InputConnection;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -78,6 +87,93 @@ public final class AiRewrite {
     public static void saveApiKey(Context context, String apiKey) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         prefs.edit().putString(KEY_API_KEY, apiKey == null ? "" : apiKey.trim()).apply();
+    }
+
+    private static final String AI_BUTTON_TAG = "rocket_ai_btn";
+
+    /**
+     * Inserts the visible "IA" button into the Samsung Keyboard top toolbar view hierarchy.
+     * Safe to call repeatedly from HoneyBoardService.onStartInputViewInternal: avoids duplicates
+     * by checking AI_BUTTON_TAG.
+     */
+    public static void attachToInputView(final Context context, final View rootView, final InputConnection ic) {
+        if (context == null || rootView == null || ic == null) return;
+        MAIN_HANDLER.post(() -> {
+            try {
+                if (rootView.findViewWithTag(AI_BUTTON_TAG) != null) return;
+                if (!(rootView instanceof ViewGroup)) return;
+
+                ViewGroup root = (ViewGroup) rootView;
+                ViewGroup targetBar = findTopBarContainer(root);
+                if (targetBar == null) {
+                    targetBar = root;
+                }
+
+                TextView btn = new TextView(context);
+                btn.setTag(AI_BUTTON_TAG);
+                btn.setText("IA");
+                btn.setTextColor(Color.WHITE);
+                btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                btn.setTypeface(null, android.graphics.Typeface.BOLD);
+                btn.setGravity(Gravity.CENTER);
+                btn.setContentDescription("Corregir texto seleccionado con IA (Gemini)");
+
+                float density = context.getResources().getDisplayMetrics().density;
+                int padH = (int) (10 * density);
+                int padV = (int) (4 * density);
+                btn.setPadding(padH, padV, padH, padV);
+
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(0xFF3E91FF);
+                bg.setCornerRadius(14 * density);
+                btn.setBackground(bg);
+
+                btn.setOnClickListener(v -> correctSelectedText(context, ic));
+                btn.setOnLongClickListener(v -> {
+                    showApiKeyDialog(context);
+                    return true;
+                });
+
+                if (targetBar instanceof LinearLayout) {
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    );
+                    lp.gravity = Gravity.CENTER_VERTICAL;
+                    int margin = (int) (4 * density);
+                    lp.setMargins(margin, margin, margin, margin);
+                    targetBar.addView(btn, lp);
+                } else {
+                    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP | Gravity.END
+                    );
+                    int margin = (int) (6 * density);
+                    lp.setMargins(margin, margin, margin, margin);
+                    targetBar.addView(btn, lp);
+                }
+            } catch (Throwable ignored) {
+                // Never crash the keyboard if a layout variant cannot accept the button.
+            }
+        });
+    }
+
+    private static ViewGroup findTopBarContainer(ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof LinearLayout) {
+                LinearLayout ll = (LinearLayout) child;
+                if (ll.getOrientation() == LinearLayout.HORIZONTAL && ll.getChildCount() >= 2) {
+                    return ll;
+                }
+            }
+            if (child instanceof ViewGroup) {
+                ViewGroup nested = findTopBarContainer((ViewGroup) child);
+                if (nested != null) return nested;
+            }
+        }
+        return null;
     }
 
     /**
