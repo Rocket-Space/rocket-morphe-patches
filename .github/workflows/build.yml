@@ -30,6 +30,8 @@ jobs:
         run: echo "version=1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
       - name: Build patches bundle
+        env:
+          MORPHE_SIGNING_KEY: ${{ secrets.MORPHE_SIGNING_KEY }}
         run: ./gradlew :patches:buildAndroid -Pversion="${{ steps.ver.outputs.version }}"
 
       - name: Upload patches artifact
