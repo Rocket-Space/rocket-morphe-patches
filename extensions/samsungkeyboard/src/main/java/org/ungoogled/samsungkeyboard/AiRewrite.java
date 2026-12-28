@@ -1,0 +1,275 @@
+package org.ungoogled.samsungkeyboard;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.WindowManager;
+import android.view.inputmethod.InputConnection;
+import android.widget.EditText;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Gemini API text rewrite helper for Samsung Keyboard (Morphe patch extension).
+ * Uses only Android framework classes and standard Java networking to avoid extra dependencies.
+ */
+public final class AiRewrite {
+    private static final String PREFS_NAME = "rocket_ai_rewrite";
+    private static final String KEY_API_KEY = "gemini_api_key";
+    private static final String KEY_MODEL = "gemini_model";
+    private static final String DEFAULT_MODEL = "gemini-2.0-flash";
+    private static final int MAX_CONTEXT_CHARS = 4000;
+
+    private static volatile String defaultApiKey = "";
+    private static volatile String defaultModel = DEFAULT_MODEL;
+
+    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+
+    private static final String API_KEY_URL = "https://aistudio.google.com/apikey";
+
+    private static final String CORRECT_PROMPT =
+        "Corrige únicamente la ortografía, acentuación y gramática del siguiente texto. "
+            + "Mantén el idioma original y el mismo significado. "
+            + "Responde solo con el texto corregido, sin explicaciones ni comillas:\n\n";
+
+    private AiRewrite() {}
+
+    /**
+     * Called by the Morphe patch if an API key / model were supplied at patch time.
+     */
+    public static void configure(String apiKey, String model) {
+        if (apiKey != null && !apiKey.trim().isEmpty()) {
+            defaultApiKey = apiKey.trim();
+        }
+        if (model != null && !model.trim().isEmpty()) {
+            defaultModel = model.trim();
+        }
+    }
+
+    public static String getApiKey(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String saved = prefs.getString(KEY_API_KEY, "");
+        return (saved != null && !saved.trim().isEmpty()) ? saved.trim() : defaultApiKey;
+    }
+
+    public static String getModel(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String saved = prefs.getString(KEY_MODEL, "");
+        return (saved != null && !saved.trim().isEmpty()) ? saved.trim() : defaultModel;
+    }
+
+    public static void saveApiKey(Context context, String apiKey) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putString(KEY_API_KEY, apiKey == null ? "" : apiKey.trim()).apply();
+    }
+
+    /**
+     * Single-tap entry point: directly corrects the currently selected text using Gemini.
+     * If no API key is configured, opens the API key dialog with a link to Google AI Studio.
+     */
+    public static void correctSelectedText(final Context context, final InputConnection ic) {
+        if (context == null || ic == null) return;
+        String apiKey = getApiKey(context);
+        if (apiKey.isEmpty()) {
+            showApiKeyDialog(context);
+            return;
+        }
+        final CharSequence selected = ic.getSelectedText(0);
+        if (selected == null || selected.toString().trim().isEmpty()) {
+            toast(context, "Selecciona el texto que quieres corregir");
+            return;
+        }
+        rewrite(context, ic, CORRECT_PROMPT);
+    }
+
+    /**
+     * Prompts the user to enter or update their free Google AI Studio Gemini API key,
+     * including a clickable link to where they can obtain one.
+     */
+    public static void showApiKeyDialog(final Context context) {
+        MAIN_HANDLER.post(() -> {
+            final EditText input = new EditText(context);
+            input.setHint("AIza...");
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            String current = getApiKey(context);
+            if (!current.isEmpty()) {
+                input.setText(current);
+            }
+
+            AlertDialog dialog = new AlertDialog.Builder(context)
+                .setTitle("API Key de Gemini")
+                .setMessage("Obtén tu clave gratis en:\n" + API_KEY_URL)
+                .setView(input)
+                .setPositiveButton("Guardar", (d, w) -> {
+                    saveApiKey(context, input.getText().toString());
+                    toast(context, "API Key guardada");
+                })
+                .setNeutralButton("Abrir link", (d, w) -> {
+                    try {
+                        android.content.Intent intent = new android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(API_KEY_URL)
+                        );
+                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                        context.startActivity(intent);
+                    } catch (Exception e) {
+                        toast(context, API_KEY_URL);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .create();
+
+            attachOverlayWindowType(dialog);
+            dialog.show();
+        });
+    }
+
+    /**
+     * Rewrites the currently selected text (or the full field text around the cursor).
+     */
+    public static void rewrite(final Context context, final InputConnection ic, final String promptPrefix) {
+        if (context == null || ic == null) return;
+        final String apiKey = getApiKey(context);
+        if (apiKey.isEmpty()) {
+            toast(context, "Configura tu API Key de Gemini");
+            showApiKeyDialog(context);
+            return;
+        }
+
+        final CharSequence selected = ic.getSelectedText(0);
+        final boolean hasSelection = selected != null && selected.length() > 0;
+
+        final CharSequence before;
+        final CharSequence after;
+        final String original;
+        if (hasSelection) {
+            before = "";
+            after = "";
+            original = selected.toString();
+        } else {
+            CharSequence b = ic.getTextBeforeCursor(MAX_CONTEXT_CHARS, 0);
+            CharSequence a = ic.getTextAfterCursor(MAX_CONTEXT_CHARS, 0);
+            before = b != null ? b : "";
+            after = a != null ? a : "";
+            original = before.toString() + after.toString();
+        }
+
+        if (original.trim().isEmpty()) {
+            toast(context, "Escribe o selecciona texto primero");
+            return;
+        }
+
+        final String model = getModel(context);
+        toast(context, "Reescribiendo con Gemini...");
+
+        EXECUTOR.execute(() -> {
+            try {
+                String rewritten = callGemini(apiKey, model, promptPrefix + original);
+                if (rewritten == null || rewritten.trim().isEmpty()) {
+                    toast(context, "Gemini devolvió una respuesta vacía");
+                    return;
+                }
+                final String result = rewritten.trim();
+                MAIN_HANDLER.post(() -> {
+                    ic.beginBatchEdit();
+                    try {
+                        if (!hasSelection) {
+                            ic.deleteSurroundingText(before.length(), after.length());
+                        }
+                        ic.commitText(result, 1);
+                    } finally {
+                        ic.endBatchEdit();
+                    }
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage();
+                toast(context, "Error IA: " + (msg != null ? msg : e.getClass().getSimpleName()));
+            }
+        });
+    }
+
+    private static String callGemini(String apiKey, String model, String prompt) throws Exception {
+        String encodedModel = URLEncoder.encode(model, "UTF-8");
+        URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
+            + encodedModel + ":generateContent");
+
+        JSONObject textPart = new JSONObject().put("text", prompt);
+        JSONArray parts = new JSONArray().put(textPart);
+        JSONObject content = new JSONObject().put("parts", parts);
+        JSONArray contents = new JSONArray().put(content);
+        JSONObject body = new JSONObject().put("contents", contents);
+
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(30000);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        conn.setRequestProperty("x-goog-api-key", apiKey);
+
+        byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(payload);
+        }
+
+        int code = conn.getResponseCode();
+        InputStream stream = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+        String response = readStream(stream);
+        conn.disconnect();
+
+        if (code < 200 || code >= 300) {
+            throw new RuntimeException("HTTP " + code);
+        }
+
+        JSONObject json = new JSONObject(response);
+        JSONArray candidates = json.optJSONArray("candidates");
+        if (candidates == null || candidates.length() == 0) {
+            return "";
+        }
+        JSONObject first = candidates.getJSONObject(0);
+        JSONObject respContent = first.optJSONObject("content");
+        if (respContent == null) return "";
+        JSONArray respParts = respContent.optJSONArray("parts");
+        if (respParts == null || respParts.length() == 0) return "";
+        return respParts.getJSONObject(0).optString("text", "");
+    }
+
+    private static String readStream(InputStream stream) throws Exception {
+        if (stream == null) return "";
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                sb.append(line);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static void attachOverlayWindowType(AlertDialog dialog) {
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+        }
+    }
+
+    private static void toast(final Context context, final String message) {
+        MAIN_HANDLER.post(() -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show());
+    }
+}
