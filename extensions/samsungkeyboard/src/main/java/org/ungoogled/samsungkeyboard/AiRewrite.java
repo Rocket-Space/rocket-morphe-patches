@@ -1,6 +1,5 @@
 package org.ungoogled.samsungkeyboard;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -12,7 +11,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.inputmethodservice.InputMethodService;
 import android.view.inputmethod.InputConnection;
 import android.widget.EditText;
@@ -247,8 +245,28 @@ public final class AiRewrite {
      * Single-tap entry point: directly corrects the currently selected text using Gemini.
      * If no API key is configured, opens the API key dialog with a link to Google AI Studio.
      */
-    public static void correctSelectedText(final Context context, final InputConnection ic) {
-        if (context == null || ic == null) return;
+    private static InputConnection resolveIc(Context context, InputConnection captured) {
+        try {
+            if (context instanceof InputMethodService) {
+                InputConnection cur = ((InputMethodService) context).getCurrentInputConnection();
+                if (cur != null) return cur;
+            }
+        } catch (Throwable ignored) {}
+        return captured;
+    }
+
+    public static void correctSelectedText(final Context context, final InputConnection capturedIc) {
+        if (context == null) return;
+        try {
+            InputConnection ic = resolveIc(context, capturedIc);
+            if (ic == null) { toast(context, "Sin conexi\u00f3n de entrada"); return; }
+            correctSelectedTextInternal(context, ic);
+        } catch (Throwable t) {
+            toast(context, "IA: error (teclado intacto)");
+        }
+    }
+
+    private static void correctSelectedTextInternal(final Context context, final InputConnection ic) {
         String apiKey = getApiKey(context);
         if (apiKey.isEmpty()) {
             showApiKeyDialog(context);
@@ -268,47 +286,88 @@ public final class AiRewrite {
      */
     public static void showApiKeyDialog(final Context context) {
         MAIN_HANDLER.post(() -> {
-            final EditText input = new EditText(context);
-            input.setHint("AIza...");
-            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            String current = getApiKey(context);
-            if (!current.isEmpty()) {
-                input.setText(current);
-            }
+            try {
+                if (!(context instanceof InputMethodService)) {
+                    toast(context, "Obt\u00e9n tu clave en: " + API_KEY_URL);
+                    return;
+                }
+                InputMethodService ime = (InputMethodService) context;
+                if (ime.getWindow() == null || ime.getWindow().getDecorView() == null) {
+                    toast(context, "Obt\u00e9n tu clave en: " + API_KEY_URL);
+                    return;
+                }
+                ViewGroup decor = (ViewGroup) ime.getWindow().getDecorView();
+                if (decor.findViewWithTag("rocket_ai_key_panel") != null) return;
 
-            AlertDialog dialog = new AlertDialog.Builder(context)
-                .setTitle("API Key de Gemini")
-                .setMessage("Obtén tu clave gratis en:\n" + API_KEY_URL)
-                .setView(input)
-                .setPositiveButton("Guardar", (d, w) -> {
+                float d = context.getResources().getDisplayMetrics().density;
+                LinearLayout panel = new LinearLayout(context);
+                panel.setTag("rocket_ai_key_panel");
+                panel.setOrientation(LinearLayout.VERTICAL);
+                panel.setPadding((int)(16*d), (int)(16*d), (int)(16*d), (int)(16*d));
+                panel.setBackgroundColor(0xFF202124);
+
+                TextView title = new TextView(context);
+                title.setText("API Key de Gemini\n" + API_KEY_URL);
+                title.setTextColor(Color.WHITE);
+                panel.addView(title);
+
+                final EditText input = new EditText(context);
+                input.setHint("AIza...");
+                input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                String current = getApiKey(context);
+                if (!current.isEmpty()) input.setText(current);
+                panel.addView(input);
+
+                LinearLayout row = new LinearLayout(context);
+                TextView save = new TextView(context);
+                save.setText("Guardar");
+                save.setTextColor(Color.WHITE);
+                save.setPadding((int)(12*d), (int)(8*d), (int)(12*d), (int)(8*d));
+                save.setOnClickListener(v -> {
                     saveApiKey(context, input.getText().toString());
+                    decor.removeView(panel);
                     toast(context, "API Key guardada");
-                })
-                .setNeutralButton("Abrir link", (d, w) -> {
+                });
+                TextView open = new TextView(context);
+                open.setText("Abrir link");
+                open.setTextColor(Color.WHITE);
+                open.setPadding((int)(12*d), (int)(8*d), (int)(12*d), (int)(8*d));
+                open.setOnClickListener(v -> {
                     try {
                         android.content.Intent intent = new android.content.Intent(
                             android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse(API_KEY_URL)
-                        );
+                            android.net.Uri.parse(API_KEY_URL));
                         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
                         context.startActivity(intent);
                     } catch (Exception e) {
                         toast(context, API_KEY_URL);
                     }
-                })
-                .setNegativeButton("Cancelar", null)
-                .create();
+                    decor.removeView(panel);
+                });
+                TextView cancel = new TextView(context);
+                cancel.setText("Cerrar");
+                cancel.setTextColor(Color.WHITE);
+                cancel.setPadding((int)(12*d), (int)(8*d), (int)(12*d), (int)(8*d));
+                cancel.setOnClickListener(v -> decor.removeView(panel));
+                row.addView(save); row.addView(open); row.addView(cancel);
+                panel.addView(row);
 
-            attachOverlayWindowType(dialog);
-            dialog.show();
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+                decor.addView(panel, lp);
+            } catch (Throwable t) {
+                toast(context, "No se pudo abrir el ajuste de clave");
+            }
         });
     }
 
     /**
      * Rewrites the currently selected text (or the full field text around the cursor).
      */
-    public static void rewrite(final Context context, final InputConnection ic, final String promptPrefix) {
-        if (context == null || ic == null) return;
+    public static void rewrite(final Context context, final InputConnection capturedIc, final String promptPrefix) {
+        if (context == null) return;
+        final InputConnection ic = resolveIc(context, capturedIc);
+        if (ic == null) return;
         final String apiKey = getApiKey(context);
         if (apiKey.isEmpty()) {
             toast(context, "Configura tu API Key de Gemini");
@@ -426,11 +485,6 @@ public final class AiRewrite {
         return sb.toString();
     }
 
-    private static void attachOverlayWindowType(AlertDialog dialog) {
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
-        }
-    }
 
     private static void toast(final Context context, final String message) {
         MAIN_HANDLER.post(() -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show());
