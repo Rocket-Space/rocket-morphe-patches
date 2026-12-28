@@ -16,6 +16,7 @@ val aiRewritePatch = bytecodePatch(
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_SAMSUNG_KEYBOARD)
+    extendWith(SAMSUNG_KEYBOARD_EXTENSION)
 
     val apiKeyOption = stringOption(
         key = "geminiApiKey",

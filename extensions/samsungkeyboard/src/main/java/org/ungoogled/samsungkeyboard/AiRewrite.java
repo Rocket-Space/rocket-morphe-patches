@@ -13,6 +13,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.inputmethodservice.InputMethodService;
 import android.view.inputmethod.InputConnection;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -59,6 +60,72 @@ public final class AiRewrite {
             + "Responde solo con el texto corregido, sin explicaciones ni comillas:\n\n";
 
     private AiRewrite() {}
+
+    public static boolean handleBeeItem(Object beeItem) {
+        try {
+            Object bee = fieldValue(beeItem, "bee");
+            if (bee == null) return false;
+            Object id = callNoArg(bee, "getBeeId");
+            if (!"ai_writing".equals(id)) return false;
+            InputMethodService service = findService(beeItem, 3);
+            if (service == null) service = findService(bee, 3);
+            if (service == null) return false;
+            InputConnection ic = service.getCurrentInputConnection();
+            if (ic == null) return false;
+            correctSelectedText(service, ic);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static Object fieldValue(Object o, String name) {
+        Class<?> c = o.getClass();
+        while (c != null) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(o);
+            } catch (Throwable ignored) {
+                c = c.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    private static Object callNoArg(Object o, String name) {
+        try {
+            java.lang.reflect.Method m = o.getClass().getMethod(name);
+            return m.invoke(o);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static InputMethodService findService(Object o, int depth) {
+        if (o == null || depth < 0) return null;
+        if (o instanceof InputMethodService) return (InputMethodService) o;
+        Class<?> c = o.getClass();
+        while (c != null && c != Object.class) {
+            for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(o);
+                    if (v == null) continue;
+                    if (v instanceof InputMethodService) return (InputMethodService) v;
+                    Object lazy = callNoArg(v, "getValue");
+                    if (lazy instanceof InputMethodService) return (InputMethodService) lazy;
+                    if (depth > 0 && (f.getName().equals("service") || f.getName().equals("bee"))) {
+                        InputMethodService s = findService(v, depth - 1);
+                        if (s != null) return s;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            c = c.getSuperclass();
+        }
+        return null;
+    }
 
     /**
      * Called by the Morphe patch if an API key / model were supplied at patch time.
