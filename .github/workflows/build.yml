@@ -10,6 +10,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,3 +33,12 @@ jobs:
         with:
           name: rocket-morphe-patches-mpp
           path: patches/build/libs/*.mpp
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.2
+          name: v1.0.2 (Honeyboard 5.9.50.57 + Gemini IA)
+          files: patches/build/libs/*.mpp
+          make_latest: 'true'
